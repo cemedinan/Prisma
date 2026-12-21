@@ -48,12 +48,97 @@ async function load(buffer,name){const ticket=++serial;loading=true;dirty();noti
   // Exclude only those primitives from the render copy, never from the saved source.
   const viewJson=structuredClone(p.json);let sanitized=false;for(const mesh of viewJson.meshes||[]){const valid=mesh.primitives.filter(prim=>(viewJson.accessors?.[prim.attributes?.POSITION]?.count||0)>0);if(valid.length!==mesh.primitives.length){mesh.primitives=valid;sanitized=true;}}if(sanitized)for(const n of viewJson.nodes||[])if(n.mesh!==undefined&&!viewJson.meshes[n.mesh]?.primitives.length)delete n.mesh;
   let gltf;try{gltf=await loader.parseAsync(sanitized?writeGLB(p,viewJson).buffer:buffer,'');}finally{ktx?.dispose();}if(ticket!==serial)return;
-  disposeRoot();parsed=p;sourceName=name;root=gltf.scene;root.updateMatrixWorld(true);scene.add(root);changed.clear();selected=null;buildEntries(gltf);for(const e of entries)if(e.obj)e.obj.visible=true;fullBox=boxFor(root);setGrid();fitBox(fullBox,new THREE.Vector3(1,.72,1));$('search').value='';$('fileInfo').textContent=`${name} · ${fmt(entries.length)} nodos · ${fmt(entries.reduce((s,e)=>s+e.tris,0))} triángulos`;refresh();notice('');status(`${name} · ${entries.length} nodos cargados`);
+  disposeRoot();parsed=p;sourceName=name;root=gltf.scene;root.updateMatrixWorld(true);scene.add(root);changed.clear();selected=null;buildEntries(gltf);for(const e of entries)if(e.obj)e.obj.visible=true;fullBox=boxFor(root);setGrid();fitBox(fullBox,new THREE.Vector3(1,.72,1));$('search').value='';$('fileInfo').textContent=`${name} · ${fmt(entries.length)} nodos · ${fmt(entries.reduce((s,e)=>s+e.tris,0))} triángulos`;refresh();notice('');status(`${name} · ${entries.length} nodos cargados`);return true;
   }catch(err){if(ticket===serial){console.error(err);notice(`No se pudo abrir ${name}.\n${err.message||err}`);status('Error al cargar el modelo');}}finally{if(ticket===serial){loading=false;dirty();}}}
-async function openSource(item){if(loading)return;if(changed.size&&!confirm('Hay nombres modificados. ¿Abrir otro archivo sin guardar?'))return;try{let buffer;if(item.file)buffer=await item.file.arrayBuffer();else{notice('Descargando modelo…');const r=await fetch(item.url);if(!r.ok)throw new Error(`HTTP ${r.status}`);buffer=await r.arrayBuffer();}await load(buffer,item.name);}catch(e){notice(e.message);status('Error al abrir archivo');}}
-function addCatalog(items){for(const item of items)catalog.set(item.id,item);const s=$('catalog');s.replaceChildren(new Option('Seleccionar modelo…',''));for(const item of catalog.values())s.append(new Option(item.name,item.id));}
-async function loadCatalog(){try{const r=await fetch('./models.json',{cache:'no-store'});if(!r.ok)throw new Error('Catálogo no disponible');const list=await r.json();addCatalog(list.map((x,i)=>({id:`repo:${i}`,name:x.name,url:x.url})));const preferred=document.body.dataset.defaultModel;let first;if(preferred){first=[...catalog.values()].find(item=>item.name.toLowerCase()===preferred.toLowerCase());if(!first){first={id:'preferred:layout',name:preferred,url:'./models/'+encodeURIComponent(preferred)};addCatalog([first]);}}else first=catalog.values().next().value;if(first){$('catalog').value=first.id;await openSource(first);}else notice('Sin modelos en el catálogo. Abre un archivo local.');}catch(e){addCatalog([]);notice('Abre un archivo local o selecciona una carpeta.');status('Catálogo no disponible');}}
-$('catalog').onchange=()=>{const v=catalog.get($('catalog').value);if(v)openSource(v);};$('local').onclick=()=>$('localInput').click();$('folder').onclick=()=>$('folderInput').click();$('localInput').onchange=()=>{const f=$('localInput').files[0];if(f){const item={id:`local:${f.name}:${f.lastModified}`,name:f.name,file:f};addCatalog([item]);$('catalog').value=item.id;openSource(item);}$('localInput').value='';};$('folderInput').onchange=()=>{const items=[...$('folderInput').files].filter(f=>/\.glb$/i.test(f.name)).map(f=>({id:`folder:${f.webkitRelativePath}`,name:f.webkitRelativePath||f.name,file:f}));addCatalog(items);if(items.length){$('catalog').value=items[0].id;openSource(items[0]);}else status('No se encontraron modelos.');$('folderInput').value='';};
+// Enlaces directos a modelos publicados: #nombre (sin extensión GLB).
+let currentSource=null,defaultSource=null,catalogReady=false,opening=false,pendingHash=false;
+const modelKey=name=>name.replace(/\.glb$/i,'');
+const sourceHash=item=>item&&!item.file?'#'+modelKey(item.name).split('/').map(encodeURIComponent).join('/'):'';
+function resolveHash(hash){
+  if(!hash||hash==='#')return {item:defaultSource};
+  let key;try{key=decodeURIComponent(hash.slice(1));}catch{return {error:'El enlace del modelo no es válido.'};}
+  const items=[...catalog.values()].filter(item=>!item.file);
+  const exact=items.filter(item=>modelKey(item.name)===key||item.name===key);
+  if(exact.length===1)return {item:exact[0]};
+  const lower=key.toLowerCase();
+  const full=items.filter(item=>modelKey(item.name).toLowerCase()===lower||item.name.toLowerCase()===lower);
+  if(full.length===1)return {item:full[0]};
+  // Un nombre sin carpeta también es válido si identifica un único modelo.
+  const basename=items.filter(item=>{const n=item.name.split('/').pop().toLowerCase();return n===lower||modelKey(n)===lower;});
+  if(!full.length&&basename.length===1)return {item:basename[0]};
+  return {error:full.length>1||basename.length>1?'Hay varios modelos con ese nombre. Incluye la carpeta en el enlace.':'No se encontró el modelo: '+key};
+}
+const copyLink=el('button');copyLink.id='copyModelLink';copyLink.type='button';copyLink.title='Copiar enlace del modelo';copyLink.setAttribute('aria-label',copyLink.title);
+copyLink.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/></svg>';
+copyLink.style.cssText='display:inline-flex;align-items:center;justify-content:center;flex-shrink:0';copyLink.querySelector('svg').style.cssText='width:20px;height:20px';$('catalog').after(copyLink);
+function sourceControls(){
+  for(const id of ['catalog','local','folder'])$(id).disabled=opening||!catalogReady;
+  copyLink.disabled=opening||!currentSource||!!currentSource.file;
+  $('save').disabled=!parsed||loading||opening;
+}
+copyLink.onclick=async()=>{
+  if(opening||!currentSource||currentSource.file)return;
+  const url=new URL(location.href);url.hash=sourceHash(currentSource);
+  try{await navigator.clipboard.writeText(url.href);status('Enlace del modelo copiado.');}
+  catch{window.prompt('Copia el enlace del modelo:',url.href);}
+};
+function updateSourceURL(item){
+  const url=new URL(location.href);url.hash=sourceHash(item);
+  if(url.href!==location.href)history.pushState(null,'',url.href);
+}
+async function openSource(item,fromHash=false){
+  if(opening){if(fromHash)pendingHash=true;return;}
+  if(!item)return;
+  if(item===currentSource){$('catalog').value=item.id;notice('');if(!fromHash)updateSourceURL(item);return;}
+  if(changed.size&&!confirm('Hay nombres modificados. ¿Abrir otro archivo sin guardar?')){
+    $('catalog').value=currentSource?.id||'';
+    if(fromHash&&currentSource){const url=new URL(location.href);url.hash=sourceHash(currentSource);history.replaceState(null,'',url.href);}
+    return;
+  }
+  opening=true;sourceControls();$('catalog').value=item.id;
+  try{
+    let buffer;
+    if(item.file)buffer=await item.file.arrayBuffer();
+    else{notice('Descargando modelo…');status('Cargando '+item.name);const r=await fetch(item.url);if(!r.ok)throw new Error('HTTP '+r.status);buffer=await r.arrayBuffer();}
+    if(await load(buffer,item.name)){currentSource=item;if(!fromHash&&!pendingHash)updateSourceURL(item);}
+  }catch(e){notice('No se pudo abrir '+item.name+'. '+(e.message||e));status('Error al abrir archivo');}
+  finally{
+    opening=false;$('catalog').value=currentSource?.id||'';sourceControls();
+    if(pendingHash){pendingHash=false;void openFromHash();}
+  }
+}
+function addCatalog(items){
+  for(const item of items)catalog.set(item.id,item);
+  const s=$('catalog');s.replaceChildren(new Option('Seleccionar modelo…',''));
+  for(const item of catalog.values())s.append(new Option(item.name,item.id));
+  s.value=currentSource?.id||'';
+}
+async function openFromHash(){
+  if(!catalogReady)return;
+  if(opening){pendingHash=true;return;}
+  const {item,error}=resolveHash(location.hash);
+  if(error){notice(error);status('Enlace de modelo no disponible');return;}
+  if(!item){notice('Sin modelos en el catálogo. Abre un archivo local.');return;}
+  await openSource(item,true);
+}
+async function loadCatalog(){
+  sourceControls();
+  try{
+    const r=await fetch('./models.json',{cache:'no-store'});if(!r.ok)throw new Error('Catálogo no disponible');
+    const list=await r.json();addCatalog(list.map((x,i)=>({id:'repo:'+i,name:x.name,url:x.url})));
+    const preferred=document.body.dataset.defaultModel;
+    if(preferred){
+      defaultSource=[...catalog.values()].find(item=>item.name.toLowerCase()===preferred.toLowerCase());
+      if(!defaultSource){defaultSource={id:'preferred:layout',name:preferred,url:'./models/'+encodeURIComponent(preferred)};addCatalog([defaultSource]);}
+    }else defaultSource=catalog.values().next().value;
+    catalogReady=true;sourceControls();await openFromHash();
+  }catch(e){addCatalog([]);catalogReady=true;sourceControls();notice('Abre un archivo local o selecciona una carpeta.');status('Catálogo no disponible');}
+}
+window.addEventListener('hashchange',()=>void openFromHash());
+$('catalog').onchange=()=>{const v=catalog.get($('catalog').value);if(v)void openSource(v);else $('catalog').value=currentSource?.id||'';};
+$('local').onclick=()=>$('localInput').click();$('folder').onclick=()=>$('folderInput').click();
+$('localInput').onchange=()=>{const f=$('localInput').files[0];if(f){const item={id:'local:'+f.name+':'+f.lastModified,name:f.name,file:f};addCatalog([item]);void openSource(item);}$('localInput').value='';};
+$('folderInput').onchange=()=>{const items=[...$('folderInput').files].filter(f=>/\.glb$/i.test(f.name)).map(f=>({id:'folder:'+f.webkitRelativePath,name:f.webkitRelativePath||f.name,file:f}));addCatalog(items);if(items.length)void openSource(items[0]);else status('No se encontraron modelos.');$('folderInput').value='';};
 $('search').oninput=renderRows;$('showAll').onclick=()=>{for(const e of entries)if(e.obj)e.obj.visible=true;refresh();};$('hideAll').onclick=()=>{for(const e of entries)if(e.obj)e.obj.visible=false;refresh();};$('isolate').onclick=()=>{if(!selected?.obj)return;for(const e of entries)if(e.obj)e.obj.visible=isUnder(e.obj,selected.obj)||isUnder(selected.obj,e.obj);refresh();};$('clear').onclick=()=>select(null);$('focus').onclick=()=>fitBox(boxFor(selected?.obj));$('fit').onclick=()=>fitBox(fullBox);$('gridToggle').onclick=()=>{grid.visible=!grid.visible;axes.visible=grid.visible;$('gridToggle').setAttribute('aria-pressed',String(grid.visible));};$('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('viewport').requestFullscreen();}catch(e){status('Pantalla completa no disponible.');}};
 const views={iso:[1,.72,1],front:[0,0,1],side:[1,0,0],top:[0,1,.0001]};document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>fitBox(fullBox,new THREE.Vector3(...views[b.dataset.view])));
 let down;renderer.domElement.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,id:e.pointerId};});renderer.domElement.addEventListener('pointerup',e=>{if(!down||e.pointerId!==down.id||Math.hypot(e.clientX-down.x,e.clientY-down.y)>5||e.button!==0||!root)return;const r=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);raycaster.setFromCamera(pointer,camera);const hit=raycaster.intersectObject(root,true).find(h=>effectiveVisible(h.object)&&owner.has(h.object));if(measuring){if(hit)measurePoint(hit.point);return;}if($('selectionTools')&&hit)toggleViewerSelection(owner.get(hit.object));else if(!$('selectionTools'))select(null);});

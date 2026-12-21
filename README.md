@@ -16,6 +16,10 @@ La carpeta `models/` contiene BajoMB09.glb, como modelo inicial. Añade todos lo
 
 ## Uso
 
+### Enlaces directos a modelos publicados
+
+Añade `#NombreDelModelo` a la URL de Prisma (sin la extensión `.glb`). Ejemplos: `https://cemedinan.github.io/Prisma/#BajoMB09_rev1` y `https://cemedinan.github.io/Prisma/#Layout`. Para un modelo ubicado en una subcarpeta, utiliza `#Carpeta/NombreDelModelo`. Al seleccionar un modelo del catálogo, se actualiza la URL; el botón de enlace permite copiarla. Los archivos locales no generan enlaces compartibles. Sin fragmento se mantiene el modelo predeterminado.
+
 - Selecciona un modelo en el catálogo, abre un archivo GLB local o selecciona una carpeta local. El visor lista los archivos GLB de la carpeta seleccionada. La disponibilidad del selector de carpetas depende del navegador.
 - El panel derecho muestra los índices reales de glTF (Node, Mesh, Material) y el nombre si existe. Los nodos sin nombre conservan su identificación genérica. Cuando se abre un modelo, los nodos de su escena se hacen visibles por defecto.
 - Selecciona una fila o pulsa una superficie del modelo. La geometría seleccionada se resalta en azul claro. El ojo cambia la visibilidad individual. En un árbol jerárquico, ocultar un padre también oculta sus hijos.

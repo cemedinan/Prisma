@@ -17,11 +17,13 @@ export function createModelProgress(enabled=true){
   };
 }
 export async function readModelSource(item,progress){
-  if(item.file){progress.transfer(0,item.file.size);const buffer=await item.file.arrayBuffer();progress.transfer(buffer.byteLength,item.file.size);return buffer;}
-  const response=await fetch(item.url);if(!response.ok)throw new Error('HTTP '+response.status);
-  const total=Number(response.headers.get('Content-Length'))||0;
-  if(!response.body)return await response.arrayBuffer();
-  const reader=response.body.getReader(),parts=[];let loaded=0;
+  let reader,total;
+  if(item.file){total=item.file.size;reader=item.file.stream().getReader();}
+  else{const response=await fetch(item.url);if(!response.ok)throw new Error('HTTP '+response.status);
+    total=Number(response.headers.get('Content-Length'))||0;
+    if(!response.body)return await response.arrayBuffer();
+    reader=response.body.getReader();}
+  const parts=[];let loaded=0;
   while(true){const {done,value}=await reader.read();if(done)break;parts.push(value);loaded+=value.byteLength;progress.transfer(loaded,total);}
   const buffer=new Uint8Array(loaded);let offset=0;
   for(const part of parts){buffer.set(part,offset);offset+=part.byteLength;}

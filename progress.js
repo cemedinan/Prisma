@@ -1,0 +1,29 @@
+// Shared model loading indicator for the viewer, layout and editor.
+export function createModelProgress(enabled=true){
+  if(!enabled)return {start(){},transfer(){},decode(){},done(){}};
+  const box=document.createElement('div');
+  box.setAttribute('role','status');box.setAttribute('aria-live','polite');
+  box.style.cssText='position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(420px,calc(100vw - 32px));padding:14px 16px;background:#171b22ee;color:#fff;border:1px solid #58616e;border-radius:12px;box-shadow:0 12px 36px #0008;z-index:1000;font:14px system-ui,sans-serif;pointer-events:none';
+  const label=document.createElement('div');label.style.cssText='overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:9px';
+  const track=document.createElement('div');track.style.cssText='height:8px;border-radius:8px;background:#434a52;overflow:hidden';
+  const bar=document.createElement('div');bar.style.cssText='height:100%;width:0;background:#9aea40;border-radius:8px;transition:width .15s ease';
+  const animation=document.createElement('style');animation.textContent='@keyframes prismaLoading{from{transform:translateX(-100%)}to{transform:translateX(400%)}}';
+  track.append(bar);box.append(label,track,animation);box.hidden=true;document.body.append(box);
+  return {
+    start(name){box.hidden=false;label.textContent='Cargando '+name+' (0 %)';bar.style.animation='none';bar.style.width='0';},
+    transfer(loaded,total){if(total>0){const percent=Math.min(100,Math.round(loaded/total*100));label.textContent='Descargando modelo ('+percent+' %)';bar.style.animation='none';bar.style.width=percent+'%';}else{label.textContent='Descargando modelo…';bar.style.width='25%';bar.style.animation='prismaLoading 1.5s linear infinite';}},
+    decode(){label.textContent='Procesando geometría…';bar.style.width='25%';bar.style.animation='prismaLoading 1.5s linear infinite';},
+    done(){box.hidden=true;bar.style.animation='none';},
+  };
+}
+export async function readModelSource(item,progress){
+  if(item.file){progress.transfer(0,item.file.size);const buffer=await item.file.arrayBuffer();progress.transfer(buffer.byteLength,item.file.size);return buffer;}
+  const response=await fetch(item.url);if(!response.ok)throw new Error('HTTP '+response.status);
+  const total=Number(response.headers.get('Content-Length'))||0;
+  if(!response.body)return await response.arrayBuffer();
+  const reader=response.body.getReader(),parts=[];let loaded=0;
+  while(true){const {done,value}=await reader.read();if(done)break;parts.push(value);loaded+=value.byteLength;progress.transfer(loaded,total);}
+  const buffer=new Uint8Array(loaded);let offset=0;
+  for(const part of parts){buffer.set(part,offset);offset+=part.byteLength;}
+  return buffer.buffer;
+}

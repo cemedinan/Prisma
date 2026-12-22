@@ -16,7 +16,7 @@ export function createModelProgress(enabled=true,parent=null){
     async decode(){
       if(!parent){label.textContent='99 %';bar.style.animation='none';bar.style.width='99%';return;}
       label.textContent='100 %';bar.style.animation='none';bar.style.width='100%';
-      await new Promise(resolve=>setTimeout(resolve,40));
+      await new Promise(resolve=>setTimeout(resolve,1000));
       track.hidden=true;label.style.marginBottom='0';
       label.textContent='Procesando Modelo';
       const dots=document.createElement('span');dots.setAttribute('aria-hidden','true');
@@ -37,7 +37,9 @@ export async function readModelSource(item,progress,beforeAssemble=null){
   const parts=[];let loaded=0;const header=new Uint8Array(12);let headerBytes=0;
   while(true){const {done,value}=await reader.read();if(done)break;parts.push(value);loaded+=value.byteLength;
     if(beforeAssemble&&headerBytes<12){const n=Math.min(12-headerBytes,value.byteLength);header.set(value.subarray(0,n),headerBytes);headerBytes+=n;if(headerBytes===12){const view=new DataView(header.buffer);if(view.getUint32(0,true)===0x46546c67)total=view.getUint32(8,true);}}
-    progress.transfer(loaded,total);}
+    progress.transfer(loaded,total);
+    if(beforeAssemble&&total>0&&loaded>=total){await beforeAssemble();beforeAssemble=null;}
+  }
   if(beforeAssemble)await beforeAssemble();
   const buffer=new Uint8Array(loaded);let offset=0;
   for(const part of parts){buffer.set(part,offset);offset+=part.byteLength;}

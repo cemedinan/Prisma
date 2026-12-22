@@ -1,5 +1,5 @@
 // Shared model loading indicator for the viewer, layout and editor.
-export function createModelProgress(enabled=true){
+export function createModelProgress(enabled=true,parent=null){
   if(!enabled)return {start(){},transfer(){},decode(){},done(){}};
   const box=document.createElement('div');
   box.setAttribute('role','status');box.setAttribute('aria-live','polite');
@@ -8,7 +8,8 @@ export function createModelProgress(enabled=true){
   const track=document.createElement('div');track.style.cssText='height:8px;border-radius:8px;background:#434a52;overflow:hidden';
   const bar=document.createElement('div');bar.style.cssText='height:100%;width:0;background:#9aea40;border-radius:8px;transition:width .15s ease';
   const animation=document.createElement('style');animation.textContent='@keyframes prismaLoading{from{transform:translateX(-100%)}to{transform:translateX(400%)}}';
-  track.append(bar);box.append(label,track,animation);box.hidden=true;document.body.append(box);
+  track.append(bar);box.append(label,track,animation);box.hidden=true;(parent||document.body).append(box);
+  if(parent){box.style.position='absolute';box.style.top='50%';box.style.bottom='auto';box.style.transform='translate(-50%,-50%)';box.style.width='min(420px,calc(100% - 32px))';}
   return {
     start(name){box.hidden=false;label.textContent='0 %';bar.style.animation='none';bar.style.width='0';},
     transfer(loaded,total){if(total>0){const percent=Math.min(99,Math.floor(loaded/total*100));label.textContent=percent+' %';bar.style.animation='none';bar.style.width=percent+'%';}else{label.textContent='0 %';bar.style.width='25%';bar.style.animation='prismaLoading 1.5s linear infinite';}},

@@ -1,4 +1,4 @@
-import {createModelProgress,readModelSource} from './progress.js?v=processing4';
+import {createModelProgress,readModelSource} from './progress.js?v=oneSecond5';
 import * as THREE from 'three';
 import {OrbitControls} from './vendor/OrbitControls.js';
 import {GLTFLoader} from './vendor/GLTFLoader.js';

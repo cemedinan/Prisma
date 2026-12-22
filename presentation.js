@@ -1,4 +1,4 @@
-import {createModelProgress,readModelSource} from './progress.js?v=processing2';
+import {createModelProgress,readModelSource} from './progress.js?v=processing4';
 import * as THREE from 'three';
 import {OrbitControls} from './vendor/OrbitControls.js';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
@@ -50,7 +50,7 @@ async function load(buffer,name){const ticket=++serial;loading=true;dirty();noti
   // Exclude only those primitives from the render copy, never from the saved source.
   const viewJson=structuredClone(p.json);let sanitized=false;for(const mesh of viewJson.meshes||[]){const valid=mesh.primitives.filter(prim=>(viewJson.accessors?.[prim.attributes?.POSITION]?.count||0)>0);if(valid.length!==mesh.primitives.length){mesh.primitives=valid;sanitized=true;}}if(sanitized)for(const n of viewJson.nodes||[])if(n.mesh!==undefined&&!viewJson.meshes[n.mesh]?.primitives.length)delete n.mesh;
   let gltf;try{gltf=await loader.parseAsync(sanitized?writeGLB(p,viewJson).buffer:buffer,'');}finally{ktx?.dispose();}if(ticket!==serial)return;
-  disposeRoot();parsed=p;sourceName=name;root=gltf.scene;root.updateMatrixWorld(true);scene.add(root);changed.clear();selected=null;buildEntries(gltf);for(const e of entries)if(e.obj)e.obj.visible=true;fullBox=boxFor(root);setGrid();fitBox(fullBox,new THREE.Vector3(1,.72,1));$('search').value='';$('fileInfo').textContent=`${name} · ${fmt(entries.length)} nodos · ${fmt(entries.reduce((s,e)=>s+e.tris,0))} triángulos`;refresh();notice('');status(`${name} · ${entries.length} nodos cargados`);return true;
+  disposeRoot();parsed=p;sourceName=name;root=gltf.scene;root.updateMatrixWorld(true);scene.add(root);changed.clear();selected=null;buildEntries(gltf);for(const e of entries)if(e.obj)e.obj.visible=true;fullBox=boxFor(root);setGrid();fitBox(fullBox,new THREE.Vector3(1,.72,1));$('search').value='';$('fileInfo').textContent=`${name} · ${fmt(entries.length)} nodos · ${fmt(entries.reduce((s,e)=>s+e.tris,0))} triángulos`;refresh();await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));renderer.render(scene,camera);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));notice('');status(`${name} · ${entries.length} nodos cargados`);return true;
   }catch(err){if(ticket===serial){console.error(err);notice(`No se pudo abrir ${name}.\n${err.message||err}`);status('Error al cargar el modelo');}}finally{if(ticket===serial){loading=false;dirty();}}}
 // Enlaces directos a modelos publicados: #nombre (sin extensión GLB).
 let currentSource=null,defaultSource=null,catalogReady=false,opening=false,pendingHash=false;

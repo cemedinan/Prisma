@@ -7,7 +7,7 @@ export function createModelProgress(enabled=true,parent=null){
   const label=document.createElement('div');label.style.cssText='overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:9px';
   const track=document.createElement('div');track.style.cssText='height:8px;border-radius:8px;background:#434a52;overflow:hidden';
   const bar=document.createElement('div');bar.style.cssText='height:100%;width:0;background:#9aea40;border-radius:8px;transition:width .15s ease';
-  const animation=document.createElement('style');animation.textContent='@keyframes prismaProcessingDot{0%,66.66%{opacity:1}66.67%,100%{opacity:0}}@keyframes prismaLoading{from{transform:translateX(-100%)}to{transform:translateX(400%)}}';
+  const animation=document.createElement('style');animation.textContent='@keyframes prismaProcessingDot0{0%,100%{opacity:1}}@keyframes prismaProcessingDot1{0%,32%{opacity:0}33%,100%{opacity:1}}@keyframes prismaProcessingDot2{0%,65%{opacity:0}66%,100%{opacity:1}}@keyframes prismaLoading{from{transform:translateX(-100%)}to{transform:translateX(400%)}}';
   track.append(bar);box.append(label,track,animation);box.hidden=true;(parent||document.body).append(box);
   if(parent){box.style.position='absolute';box.style.top='50%';box.style.bottom='auto';box.style.transform='translate(-50%,-50%)';box.style.width='min(420px,calc(100% - 32px))';}
   return {
@@ -20,7 +20,7 @@ export function createModelProgress(enabled=true,parent=null){
       track.hidden=true;label.style.marginBottom='0';
       label.textContent='Procesando Modelo';
       const dots=document.createElement('span');dots.setAttribute('aria-hidden','true');
-      for(let i=0;i<3;i++){const dot=document.createElement('span');dot.textContent='.';dot.style.cssText='animation:prismaProcessingDot 1.5s steps(1,end) infinite;animation-delay:'+i*.5+'s';dots.append(dot);}
+      for(let i=0;i<3;i++){const dot=document.createElement('span');dot.textContent='.';dot.style.cssText='animation:prismaProcessingDot'+i+' 1.5s steps(1,end) infinite';dots.append(dot);}
       label.append(dots);
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
     },

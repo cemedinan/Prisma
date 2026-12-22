@@ -7,13 +7,23 @@ export function createModelProgress(enabled=true,parent=null){
   const label=document.createElement('div');label.style.cssText='overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:9px';
   const track=document.createElement('div');track.style.cssText='height:8px;border-radius:8px;background:#434a52;overflow:hidden';
   const bar=document.createElement('div');bar.style.cssText='height:100%;width:0;background:#9aea40;border-radius:8px;transition:width .15s ease';
-  const animation=document.createElement('style');animation.textContent='@keyframes prismaLoading{from{transform:translateX(-100%)}to{transform:translateX(400%)}}';
+  const animation=document.createElement('style');animation.textContent='@keyframes prismaProcessingDot{0%,66.66%{opacity:1}66.67%,100%{opacity:0}}@keyframes prismaLoading{from{transform:translateX(-100%)}to{transform:translateX(400%)}}';
   track.append(bar);box.append(label,track,animation);box.hidden=true;(parent||document.body).append(box);
   if(parent){box.style.position='absolute';box.style.top='50%';box.style.bottom='auto';box.style.transform='translate(-50%,-50%)';box.style.width='min(420px,calc(100% - 32px))';}
   return {
-    start(name){box.hidden=false;label.textContent='0 %';bar.style.animation='none';bar.style.width='0';},
-    transfer(loaded,total){if(total>0){const percent=Math.min(99,Math.floor(loaded/total*100));label.textContent=percent+' %';bar.style.animation='none';bar.style.width=percent+'%';}else{label.textContent='0 %';bar.style.width='25%';bar.style.animation='prismaLoading 1.5s linear infinite';}},
-    decode(){label.textContent='99 %';bar.style.animation='none';bar.style.width='99%';},
+    start(name){track.hidden=false;label.style.marginBottom='9px';box.hidden=false;label.textContent='0 %';bar.style.animation='none';bar.style.width='0';},
+    transfer(loaded,total){if(total>0){const percent=Math.min(parent?100:99,Math.floor(loaded/total*100));label.textContent=percent+' %';bar.style.animation='none';bar.style.width=percent+'%';}else{label.textContent='0 %';bar.style.width='25%';bar.style.animation='prismaLoading 1.5s linear infinite';}},
+    async decode(){
+      if(!parent){label.textContent='99 %';bar.style.animation='none';bar.style.width='99%';return;}
+      label.textContent='100 %';bar.style.animation='none';bar.style.width='100%';
+      await new Promise(resolve=>setTimeout(resolve,180));
+      track.hidden=true;label.style.marginBottom='0';
+      label.textContent='Procesando Modelo';
+      const dots=document.createElement('span');dots.setAttribute('aria-hidden','true');
+      for(let i=0;i<3;i++){const dot=document.createElement('span');dot.textContent='.';dot.style.cssText='animation:prismaProcessingDot 1.5s steps(1,end) infinite;animation-delay:'+i*.5+'s';dots.append(dot);}
+      label.append(dots);
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    },
     done(){box.hidden=true;bar.style.animation='none';},
   };
 }

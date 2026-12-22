@@ -10,9 +10,9 @@ export function createModelProgress(enabled=true){
   const animation=document.createElement('style');animation.textContent='@keyframes prismaLoading{from{transform:translateX(-100%)}to{transform:translateX(400%)}}';
   track.append(bar);box.append(label,track,animation);box.hidden=true;document.body.append(box);
   return {
-    start(name){box.hidden=false;label.textContent='Cargando '+name+' (0 %)';bar.style.animation='none';bar.style.width='0';},
-    transfer(loaded,total){if(total>0){const percent=Math.min(100,Math.round(loaded/total*100));label.textContent='Descargando modelo ('+percent+' %)';bar.style.animation='none';bar.style.width=percent+'%';}else{label.textContent='Descargando modelo…';bar.style.width='25%';bar.style.animation='prismaLoading 1.5s linear infinite';}},
-    decode(){label.textContent='Procesando geometría…';bar.style.width='25%';bar.style.animation='prismaLoading 1.5s linear infinite';},
+    start(name){box.hidden=false;label.textContent='0 %';bar.style.animation='none';bar.style.width='0';},
+    transfer(loaded,total){if(total>0){const percent=Math.min(99,Math.floor(loaded/total*100));label.textContent=percent+' %';bar.style.animation='none';bar.style.width=percent+'%';}else{label.textContent='0 %';bar.style.width='25%';bar.style.animation='prismaLoading 1.5s linear infinite';}},
+    decode(){label.textContent='99 %';bar.style.animation='none';bar.style.width='99%';},
     done(){box.hidden=true;bar.style.animation='none';},
   };
 }

@@ -1,3 +1,4 @@
+import {createModelProgress,readModelSource} from './progress.js';
 import * as THREE from 'three';
 import {OrbitControls} from './vendor/OrbitControls.js';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
@@ -5,6 +6,7 @@ import {DRACOLoader} from './vendor/DRACOLoader.js';
 import {RoomEnvironment} from './vendor/RoomEnvironment.js';
 import {readGLB,renameGLB,writeGLB} from './glb.js';
 const $=id=>document.getElementById(id), fmt=n=>Number(n).toLocaleString('es-CL'), el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
+const modelProgress=createModelProgress(document.body.dataset.defaultModel!=='Layout.glb');
 const scene=new THREE.Scene();scene.background=new THREE.Color(document.body.classList.contains('presentation')&&document.querySelector('#background option[value="#191b1e"]')?0x191b1e:0x202c3b);
 const camera=new THREE.PerspectiveCamera(42,1,.01,10000);camera.position.set(8,6,9);
 let renderer;try{renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});}catch(e){$('notice').textContent='WebGL no está disponible en este navegador.';throw e;}
@@ -95,14 +97,14 @@ async function openSource(item,fromHash=false){
     if(fromHash&&currentSource){const url=new URL(location.href);url.hash=sourceHash(currentSource);history.replaceState(null,'',url.href);}
     return;
   }
-  opening=true;sourceControls();$('catalog').value=item.id;
+  opening=true;sourceControls();$('catalog').value=item.id;modelProgress.start(item.name);
   try{
-    let buffer;
-    if(item.file)buffer=await item.file.arrayBuffer();
-    else{notice('Descargando modelo…');status('Cargando '+item.name);const r=await fetch(item.url);if(!r.ok)throw new Error('HTTP '+r.status);buffer=await r.arrayBuffer();}
+    const buffer=await readModelSource(item,modelProgress);
+    modelProgress.decode();
     if(await load(buffer,item.name)){currentSource=item;if(!fromHash&&!pendingHash)updateSourceURL(item);}
   }catch(e){notice('No se pudo abrir '+item.name+'. '+(e.message||e));status('Error al abrir archivo');}
   finally{
+    modelProgress.done();
     opening=false;$('catalog').value=currentSource?.id||'';sourceControls();
     if(pendingHash){pendingHash=false;void openFromHash();}
   }

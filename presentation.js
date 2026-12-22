@@ -246,20 +246,87 @@ $('clearMeasure').onclick=clearMeasures;
 $('background').onchange=()=>scene.background.setHex(parseInt($('background').value.replace('#',''),16));
 
 const viewerSelection=new Set();let massMarker=null,massLabel=null;
+const STEEL_DENSITY=7850;
+// Volume and centroid in local metres, cached for the immutable viewer geometry.
+const localMassCache=new WeakMap();
+let selectionMass=null, massRequest=0;
+const massNumber=n=>n.toLocaleString('es-CL',{maximumSignificantDigits:7});
+const selectionProperties=el('div');selectionProperties.id='selectionProperties';
+selectionProperties.setAttribute('role','status');
+selectionProperties.style.cssText='margin-top:10px;padding-top:8px;border-top:1px solid #41454b;display:grid;gap:4px;font-size:13px;font-variant-numeric:tabular-nums;line-height:1.4';
+$('massResult')?.before(selectionProperties);
 function clearMass(){if(massMarker){scene.remove(massMarker);massMarker.geometry.dispose();massMarker.material.dispose();massMarker=null;}massLabel?.remove();massLabel=null;if($('massResult'))$('massResult').textContent='';}
-function clearViewerSelection(){viewerSelection.clear();restoreHighlight();clearMass();if($('selectionTools'))$('selectionTools').hidden=true;if($('hiddenPanel'))$('hiddenPanel').hidden=true;renderTree();}
+function resetSelectionMass(){massRequest++;selectionMass=null;selectionProperties.replaceChildren();}
+function clearViewerSelection(){viewerSelection.clear();restoreHighlight();clearMass();resetSelectionMass();if($('selectionTools'))$('selectionTools').hidden=true;if($('hiddenPanel'))$('hiddenPanel').hidden=true;renderTree();}
 function selectedMeshes(){const meshes=new Set();for(const e of viewerSelection)e.obj?.traverse(o=>{if(o.isMesh&&o.geometry&&effectiveVisible(o))meshes.add(o)});return meshes;}
 function toggleViewerSelection(e){if(viewerSelection.has(e))viewerSelection.delete(e);else viewerSelection.add(e);refreshViewerSelection();}
-function refreshViewerSelection(){clearMass();restoreHighlight();for(const o of selectedMeshes()){const original=o.material;if(!original)continue;const clones=(Array.isArray(original)?original:[original]).map(m=>{const n=m.clone();if(n.emissive){n.emissive.set(0xffa000);n.emissiveIntensity=.85;}if(n.color)n.color.lerp(new THREE.Color(0xffc400),.85);return n;});highlighted.push({obj:o,original,clones});o.material=Array.isArray(original)?clones:clones[0];}$('selectionTools').hidden=!viewerSelection.size;$('selectionCount').textContent=viewerSelection.size+' seleccionado(s)';renderTree();}
-function computeMass(){clearMass();const total=new THREE.Vector3();let volume=0,invalid=0;const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3(),cross=new THREE.Vector3(),origin=new THREE.Vector3(),moment=new THREE.Vector3();for(const mesh of selectedMeshes()){const g=mesh.geometry,p=g.attributes.position,idx=g.index;if(!p||mesh.isInstancedMesh||mesh.isSkinnedMesh){invalid++;continue;}mesh.updateWorldMatrix(true,false);g.computeBoundingBox();if(!g.boundingBox||g.boundingBox.isEmpty()){invalid++;continue;}g.boundingBox.getCenter(origin).applyMatrix4(mesh.matrixWorld);let v=0,abs=0;moment.set(0,0,0);const count=idx?idx.count:p.count;for(let i=0;i+2<count;i+=3){a.fromBufferAttribute(p,idx?idx.getX(i):i).applyMatrix4(mesh.matrixWorld).sub(origin);b.fromBufferAttribute(p,idx?idx.getX(i+1):i+1).applyMatrix4(mesh.matrixWorld).sub(origin);c.fromBufferAttribute(p,idx?idx.getX(i+2):i+2).applyMatrix4(mesh.matrixWorld).sub(origin);const t=a.dot(cross.crossVectors(b,c))/6;v+=t;abs+=Math.abs(t);moment.addScaledVector(a,t/4).addScaledVector(b,t/4).addScaledVector(c,t/4);}if(!Number.isFinite(v)||Math.abs(v)<=Math.max(abs*1e-10,1e-24)){invalid++;continue;}moment.divideScalar(v).add(origin);total.addScaledVector(moment,Math.abs(v));volume+=Math.abs(v);}
-if(!volume){$('massResult').textContent='No se pudo estimar un volumen válido.';return;}total.divideScalar(volume);const radius=Math.max(fullBox.getSize(new THREE.Vector3()).length()*.004,.0001);massMarker=new THREE.Mesh(new THREE.SphereGeometry(radius,20,12),new THREE.MeshBasicMaterial({color:0x00e5ff,depthTest:false}));massMarker.position.copy(total);massMarker.renderOrder=110;scene.add(massMarker);massLabel=el('div','measureLabel','CM');$('viewport').append(massLabel);const f=n=>(n*1000).toLocaleString('es-CL',{maximumFractionDigits:2});$('massResult').textContent='X: '+f(total.x)+' mm · Y: '+f(total.y)+' mm · Z: '+f(total.z)+' mm | V: '+volume.toLocaleString('es-CL',{maximumSignificantDigits:6})+' m³. Estimación: densidad uniforme, mallas cerradas y sin solapes.'+(invalid?' Mallas omitidas: '+invalid+'.':'');}
+function refreshViewerSelection(){clearMass();restoreHighlight();const meshes=selectedMeshes();for(const o of meshes){const original=o.material;if(!original)continue;const clones=(Array.isArray(original)?original:[original]).map(m=>{const n=m.clone();if(n.emissive){n.emissive.set(0xffa000);n.emissiveIntensity=.85;}if(n.color)n.color.lerp(new THREE.Color(0xffc400),.85);return n;});highlighted.push({obj:o,original,clones});o.material=Array.isArray(original)?clones:clones[0];}$('selectionTools').hidden=!viewerSelection.size;$('selectionCount').textContent=viewerSelection.size+' seleccionado(s)';renderTree();scheduleSelectionMass(meshes);}
+function localMassProperties(g){
+ if(localMassCache.has(g))return localMassCache.get(g);
+ const p=g.attributes.position,idx=g.index;
+ let result=null;
+ if(p){
+  if(!g.boundingBox)g.computeBoundingBox();
+  if(g.boundingBox&&!g.boundingBox.isEmpty()){
+   const origin=g.boundingBox.getCenter(new THREE.Vector3()),a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3(),cross=new THREE.Vector3(),moment=new THREE.Vector3();
+   let v=0,abs=0;const count=idx?idx.count:p.count;
+   for(let i=0;i+2<count;i+=3){
+    a.fromBufferAttribute(p,idx?idx.getX(i):i).sub(origin);b.fromBufferAttribute(p,idx?idx.getX(i+1):i+1).sub(origin);c.fromBufferAttribute(p,idx?idx.getX(i+2):i+2).sub(origin);
+    const t=a.dot(cross.crossVectors(b,c))/6;v+=t;abs+=Math.abs(t);
+    moment.addScaledVector(a,t/4).addScaledVector(b,t/4).addScaledVector(c,t/4);
+   }
+   if(Number.isFinite(v)&&Math.abs(v)>Math.max(abs*1e-10,1e-24))result={volume:Math.abs(v),center:moment.divideScalar(v).add(origin)};
+  }
+ }
+ localMassCache.set(g,result);return result;
+}
+function calculateSelectionMass(meshes){
+ const center=new THREE.Vector3(),worldCenter=new THREE.Vector3();let volume=0,invalid=0;
+ for(const mesh of meshes){
+  if(mesh.isInstancedMesh||mesh.isSkinnedMesh||mesh.morphTargetInfluences?.some(n=>n!==0)){invalid++;continue;}
+  const local=localMassProperties(mesh.geometry);
+  if(!local){invalid++;continue;}
+  mesh.updateWorldMatrix(true,false);
+  const v=local.volume*Math.abs(mesh.matrixWorld.determinant());
+  if(!Number.isFinite(v)||v<=0){invalid++;continue;}
+  worldCenter.copy(local.center).applyMatrix4(mesh.matrixWorld);
+  if(!Number.isFinite(worldCenter.x)||!Number.isFinite(worldCenter.y)||!Number.isFinite(worldCenter.z)){invalid++;continue;}
+  center.addScaledVector(worldCenter,v);volume+=v;
+ }
+ if(volume)center.divideScalar(volume);
+ return {volume,center,invalid};
+}
+function showSelectionMass(result){
+ selectionProperties.replaceChildren();
+ if(!result.volume){selectionProperties.append(el('span','','No se pudo estimar un volumen válido.'));return;}
+ const metric=(label,value)=>{const row=el('div');row.style.cssText='display:flex;justify-content:space-between;gap:12px;align-items:baseline';row.append(el('span','',label),el('strong','',value));return row;};
+ selectionProperties.append(metric('Volumen',massNumber(result.volume)+' m³'),metric('Masa en acero',massNumber(result.volume*STEEL_DENSITY)+' kg'));
+ const note=el('small','','ρ = 7.850 kg/m³ · Estimación para mallas cerradas, orientadas y sin solapes.');note.style.cssText='opacity:.75;font-size:11px';selectionProperties.append(note);
+ if(result.invalid)selectionProperties.append(el('small','','Resultado parcial: '+result.invalid+' malla(s) omitida(s).'));
+}
+function scheduleSelectionMass(meshes=selectedMeshes()){
+ resetSelectionMass();if(!viewerSelection.size)return;
+ const request=massRequest;selectionProperties.textContent='Calculando volumen y masa…';
+ // Let the selection highlight and progress message render before traversing large models.
+ requestAnimationFrame(()=>setTimeout(()=>{
+  if(request!==massRequest)return;
+  selectionMass=calculateSelectionMass(meshes);showSelectionMass(selectionMass);
+ },0));
+}
+function computeMass(){
+ clearMass();const result=selectionMass||calculateSelectionMass(selectedMeshes());
+ selectionMass=result;showSelectionMass(result);const {volume,center,invalid}=result;
+ if(!volume){$('massResult').textContent='No se pudo estimar un centro de masa válido.';return;}
+ const radius=Math.max(fullBox.getSize(new THREE.Vector3()).length()*.004,.0001);massMarker=new THREE.Mesh(new THREE.SphereGeometry(radius,20,12),new THREE.MeshBasicMaterial({color:0x00e5ff,depthTest:false}));massMarker.position.copy(center);massMarker.renderOrder=110;scene.add(massMarker);massLabel=el('div','measureLabel','CM');$('viewport').append(massLabel);
+ const f=n=>(n*1000).toLocaleString('es-CL',{maximumFractionDigits:2});$('massResult').textContent='X: '+f(center.x)+' mm · Y: '+f(center.y)+' mm · Z: '+f(center.z)+' mm'+(invalid?' (resultado parcial)':'');
+}
 function updateMassLabel(){if(!massMarker||!massLabel)return;const p=massMarker.position.clone().project(camera);massLabel.hidden=p.z>1||p.z< -1||Math.abs(p.x)>1||Math.abs(p.y)>1;massLabel.style.left=((p.x+1)*$('canvas').clientWidth/2)+'px';massLabel.style.top=((1-p.y)*$('canvas').clientHeight/2-18)+'px';}
 if($('selectionTools')){$('massCompute').onclick=computeMass;$('selectionClear').onclick=clearViewerSelection;}
 
 if($('viewerAll')){
  const renderable=()=>{const map=new Map();root?.traverse(o=>{if(o.isMesh&&owner.has(o)){const e=owner.get(o);if(!map.has(e))map.set(e,[]);map.get(e).push(o);}});return map;};
  const visibleEntries=()=>[...renderable()].filter(([e,ms])=>ms.some(effectiveVisible)).map(([e])=>e);
- function updateHidden(){renderTree();const list=$('hiddenList');list.replaceChildren();let n=0;for(const [e,ms] of renderable()){if(ms.every(effectiveVisible))continue;n++;const b=el('button','',nameOf(e)||'Objeto '+(e.i+1));b.title='Mostrar objeto';b.onclick=()=>{for(const m of ms)for(let p=m;p&&p!==scene;p=p.parent)p.visible=true;clearMass();updateHidden();};list.append(b);}if(!n)list.append(el('p','','No hay objetos ocultos'));$('viewerHidden').setAttribute('aria-label','Objetos ocultos: '+n);}
+ function updateHidden(){renderTree();const list=$('hiddenList');list.replaceChildren();let n=0;for(const [e,ms] of renderable()){if(ms.every(effectiveVisible))continue;n++;const b=el('button','',nameOf(e)||'Objeto '+(e.i+1));b.title='Mostrar objeto';b.onclick=()=>{for(const m of ms)for(let p=m;p&&p!==scene;p=p.parent)p.visible=true;refreshViewerSelection();updateHidden();};list.append(b);}if(!n)list.append(el('p','','No hay objetos ocultos'));$('viewerHidden').setAttribute('aria-label','Objetos ocultos: '+n);}
  function applyVisibility(isolate){if(!viewerSelection.size)return;const chosen=selectedMeshes();clearViewerSelection();root?.traverse(o=>{if(o.isMesh){if(isolate)o.visible=chosen.has(o);else if(chosen.has(o))o.visible=false;}});updateHidden();}
  $('viewerHide').onclick=()=>applyVisibility(false);
  $('viewerIsolate').onclick=()=>applyVisibility(true);

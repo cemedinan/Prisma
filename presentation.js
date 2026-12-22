@@ -1,4 +1,4 @@
-import {createModelProgress,readModelSource} from './progress.js?v=processing1';
+import {createModelProgress,readModelSource} from './progress.js?v=processing2';
 import * as THREE from 'three';
 import {OrbitControls} from './vendor/OrbitControls.js';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
@@ -99,8 +99,7 @@ async function openSource(item,fromHash=false){
   }
   opening=true;sourceControls();$('catalog').value=item.id;modelProgress.start(item.name);
   try{
-    const buffer=await readModelSource(item,modelProgress);
-    await modelProgress.decode();
+    const buffer=await readModelSource(item,modelProgress,()=>modelProgress.decode());
     if(await load(buffer,item.name)){currentSource=item;if(!fromHash&&!pendingHash)updateSourceURL(item);}
   }catch(e){notice('No se pudo abrir '+item.name+'. '+(e.message||e));status('Error al abrir archivo');}
   finally{

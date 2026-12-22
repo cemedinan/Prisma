@@ -12,7 +12,7 @@ export function createModelProgress(enabled=true,parent=null){
   if(parent){box.style.position='absolute';box.style.top='50%';box.style.bottom='auto';box.style.transform='translate(-50%,-50%)';box.style.width='min(420px,calc(100% - 32px))';}
   return {
     start(name){track.hidden=false;label.style.marginBottom='9px';box.hidden=false;label.textContent='0 %';bar.style.animation='none';bar.style.width='0';},
-    transfer(loaded,total){if(total>0){const percent=Math.min(parent?100:99,Math.floor(loaded/total*100));label.textContent=percent+' %';bar.style.animation='none';bar.style.width=percent+'%';}else{label.textContent='0 %';bar.style.width='25%';bar.style.animation='prismaLoading 1.5s linear infinite';}},
+    transfer(loaded,total){if(total>0){const percent=Math.min(99,Math.floor(loaded/total*100));label.textContent=percent+' %';bar.style.animation='none';bar.style.width=percent+'%';}else{label.textContent='0 %';bar.style.width='25%';bar.style.animation='prismaLoading 1.5s linear infinite';}},
     async decode(){
       if(!parent){label.textContent='99 %';bar.style.animation='none';bar.style.width='99%';return;}
       label.textContent='100 %';bar.style.animation='none';bar.style.width='100%';
@@ -34,8 +34,10 @@ export async function readModelSource(item,progress,beforeAssemble=null){
     total=Number(response.headers.get('Content-Length'))||0;
     if(!response.body){const buffer=await response.arrayBuffer();if(beforeAssemble)await beforeAssemble();return buffer;}
     reader=response.body.getReader();}
-  const parts=[];let loaded=0;
-  while(true){const {done,value}=await reader.read();if(done)break;parts.push(value);loaded+=value.byteLength;progress.transfer(loaded,total);}
+  const parts=[];let loaded=0;const header=new Uint8Array(12);let headerBytes=0;
+  while(true){const {done,value}=await reader.read();if(done)break;parts.push(value);loaded+=value.byteLength;
+    if(beforeAssemble&&headerBytes<12){const n=Math.min(12-headerBytes,value.byteLength);header.set(value.subarray(0,n),headerBytes);headerBytes+=n;if(headerBytes===12){const view=new DataView(header.buffer);if(view.getUint32(0,true)===0x46546c67)total=view.getUint32(8,true);}}
+    progress.transfer(loaded,total);}
   if(beforeAssemble)await beforeAssemble();
   const buffer=new Uint8Array(loaded);let offset=0;
   for(const part of parts){buffer.set(part,offset);offset+=part.byteLength;}

@@ -5,7 +5,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 concurrency:
@@ -36,6 +36,24 @@ jobs:
         run: python3 rebuild_layout.py
       - name: Restaurar BajoMB09 rev1
         run: cat modelparts/rev1/part*.bin > models/BajoMB09_rev1.glb
+      - name: Unir layout75h y guardar modelo
+        run: |
+          python3 - <<'PY'
+          import pathlib, zipfile, hashlib
+          data = bytearray()
+          for i in range(1, 5):
+              with zipfile.ZipFile(f'layout75h_parte{i}.zip') as z:
+                  data.extend(z.read(f'layout75h.glb.{i:03}'))
+          assert hashlib.sha256(data).hexdigest() == '7e1d9258f6e7a03439d07b777a46f95662290100757c81ef280d5ea1b4f69416'
+          pathlib.Path('models/layout75h.glb').write_bytes(data)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add models/layout75h.glb
+          if ! git diff --cached --quiet; then
+            git commit -m "Reconstruir layout75h como modelo unico"
+            git push origin HEAD:main
+          fi
       - name: Regenerar catálogo
         run: python3 scripts/catalog.py
       - name: Preparar sitio

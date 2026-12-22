@@ -140,7 +140,7 @@ if($('copyCameraView'))$('copyCameraView').onclick=async()=>{
   if(opening||!currentSource||currentSource.file)return;
   const state=cameraState();if(!state)return;
   const url=new URL(location.href);url.hash=sourceHash(currentSource);
-  url.searchParams.delete('vista');
+  url.search='';
   for(const [key,value] of Object.entries(state))url.searchParams.set(key,String(Number(value.toPrecision(14))));
   try{await navigator.clipboard.writeText(url.href);status('Enlace de la vista copiado.');}
   catch{window.prompt('Copia el enlace de la vista:',url.href);}

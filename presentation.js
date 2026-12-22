@@ -1,4 +1,4 @@
-import {createModelProgress,readModelSource} from './progress.js';
+import {createModelProgress,readModelSource} from './progress.js?v=center1';
 import * as THREE from 'three';
 import {OrbitControls} from './vendor/OrbitControls.js';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
@@ -6,7 +6,7 @@ import {DRACOLoader} from './vendor/DRACOLoader.js';
 import {RoomEnvironment} from './vendor/RoomEnvironment.js';
 import {readGLB,renameGLB,writeGLB} from './glb.js';
 const $=id=>document.getElementById(id), fmt=n=>Number(n).toLocaleString('es-CL'), el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
-const modelProgress=createModelProgress(document.body.dataset.defaultModel!=='Layout.glb');
+const modelProgress=createModelProgress(document.body.dataset.defaultModel!=='Layout.glb',$('viewport'));
 const scene=new THREE.Scene();scene.background=new THREE.Color(document.body.classList.contains('presentation')&&document.querySelector('#background option[value="#191b1e"]')?0x191b1e:0x202c3b);
 const camera=new THREE.PerspectiveCamera(42,1,.01,10000);camera.position.set(8,6,9);
 let renderer;try{renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});}catch(e){$('notice').textContent='WebGL no está disponible en este navegador.';throw e;}
@@ -44,8 +44,8 @@ function select(e,scroll=false){selected=e;highlight();renderRows();renderDetail
 function refresh(){renderRows();renderDetails();dirty();renderTree();}
 function fitBox(box,dir){if(box.isEmpty())return;const center=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3()),r=Math.max(size.length()/2,.001),d=r/Math.sin(THREE.MathUtils.degToRad(camera.fov/2))*Math.max(1,1/camera.aspect)*1.12;const vec=(dir||camera.position.clone().sub(controls.target)).normalize();if(vec.lengthSq()<.01)vec.set(1,.7,1).normalize();camera.position.copy(center).addScaledVector(vec,d);controls.target.copy(center);camera.near=Math.max(r/10000,.00001);camera.far=Math.max(r*100,d*10,1);camera.updateProjectionMatrix();controls.maxDistance=r*100;controls.update();}
 function setGrid(){if(fullBox.isEmpty())return;const s=fullBox.getSize(new THREE.Vector3()),c=fullBox.getCenter(new THREE.Vector3()),max=Math.max(s.x,s.y,s.z,.01);scene.remove(grid,axes);grid.geometry.dispose();grid.material.dispose();axes.geometry.dispose();axes.material.dispose();grid=new THREE.GridHelper(max*2,20,0x546982,0x344559);grid.position.set(c.x,fullBox.min.y-max*.005,c.z);grid.visible=$('gridToggle').getAttribute('aria-pressed')==='true';axes=new THREE.AxesHelper(max*.2);axes.position.copy(grid.position);axes.visible=grid.visible;scene.add(grid,axes);}
-async function load(buffer,name){const ticket=++serial;loading=true;dirty();notice('Decodificando geometría…');status(`Cargando ${name}`);try{const p=readGLB(buffer), loader=new GLTFLoader();loader.setDRACOLoader(draco);let ktx=null;
-  if(p.json.extensionsUsed?.includes('KHR_texture_basisu')){notice('Preparando decodificador KTX2…');const mod=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/KTX2Loader.js');ktx=new mod.KTX2Loader();ktx.setTranscoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/basis/');ktx.detectSupport(renderer);loader.setKTX2Loader(ktx);}
+async function load(buffer,name){const ticket=++serial;loading=true;dirty();notice('');status(`Cargando ${name}`);try{const p=readGLB(buffer), loader=new GLTFLoader();loader.setDRACOLoader(draco);let ktx=null;
+  if(p.json.extensionsUsed?.includes('KHR_texture_basisu')){notice('');const mod=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/KTX2Loader.js');ktx=new mod.KTX2Loader();ktx.setTranscoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/basis/');ktx.detectSupport(renderer);loader.setKTX2Loader(ktx);}
   // Some Shapr3D files contain empty meshes with invalid bounding-box sentinels.
   // Exclude only those primitives from the render copy, never from the saved source.
   const viewJson=structuredClone(p.json);let sanitized=false;for(const mesh of viewJson.meshes||[]){const valid=mesh.primitives.filter(prim=>(viewJson.accessors?.[prim.attributes?.POSITION]?.count||0)>0);if(valid.length!==mesh.primitives.length){mesh.primitives=valid;sanitized=true;}}if(sanitized)for(const n of viewJson.nodes||[])if(n.mesh!==undefined&&!viewJson.meshes[n.mesh]?.primitives.length)delete n.mesh;

@@ -1,3 +1,4 @@
+import {createModelProgress,readModelSource} from './progress.js';
 import * as THREE from 'three';
 import {OrbitControls} from './vendor/OrbitControls.js';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
@@ -5,6 +6,7 @@ import {DRACOLoader} from './vendor/DRACOLoader.js';
 import {RoomEnvironment} from './vendor/RoomEnvironment.js';
 import {readGLB,renameGLB,writeGLB} from './glb.js';
 const $=id=>document.getElementById(id), fmt=n=>Number(n).toLocaleString('es-CL'), el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
+const modelProgress=createModelProgress();
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x202c3b);
 const camera=new THREE.PerspectiveCamera(42,1,.01,10000);camera.position.set(8,6,9);
 let renderer;try{renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});}catch(e){$('notice').textContent='WebGL no está disponible en este navegador.';throw e;}
@@ -50,7 +52,7 @@ async function load(buffer,name){const ticket=++serial;loading=true;dirty();noti
   let gltf;try{gltf=await loader.parseAsync(sanitized?writeGLB(p,viewJson).buffer:buffer,'');}finally{ktx?.dispose();}if(ticket!==serial)return;
   disposeRoot();parsed=p;sourceName=name;root=gltf.scene;root.updateMatrixWorld(true);scene.add(root);changed.clear();selected=null;buildEntries(gltf);for(const e of entries)if(e.obj)e.obj.visible=true;fullBox=boxFor(root);setGrid();fitBox(fullBox,new THREE.Vector3(1,.72,1));$('search').value='';$('fileInfo').textContent=`${name} · ${fmt(entries.length)} nodos · ${fmt(entries.reduce((s,e)=>s+e.tris,0))} triángulos`;refresh();notice('');status(`${name} · ${entries.length} nodos cargados`);
   }catch(err){if(ticket===serial){console.error(err);notice(`No se pudo abrir ${name}.\n${err.message||err}`);status('Error al cargar el modelo');}}finally{if(ticket===serial){loading=false;dirty();}}}
-async function openSource(item){if(loading)return;if(changed.size&&!confirm('Hay nombres modificados. ¿Abrir otro archivo sin guardar?'))return;try{let buffer;if(item.file)buffer=await item.file.arrayBuffer();else{notice('Descargando GLB…');const r=await fetch(item.url);if(!r.ok)throw new Error(`HTTP ${r.status}`);buffer=await r.arrayBuffer();}await load(buffer,item.name);}catch(e){notice(e.message);status('Error al abrir archivo');}}
+async function openSource(item){if(loading)return;if(changed.size&&!confirm('Hay nombres modificados. ¿Abrir otro archivo sin guardar?'))return;modelProgress.start(item.name);try{const buffer=await readModelSource(item,modelProgress);modelProgress.decode();await load(buffer,item.name);}catch(e){notice(e.message);status('Error al abrir archivo');}finally{modelProgress.done();}}
 function addCatalog(items){for(const item of items)catalog.set(item.id,item);const s=$('catalog');s.replaceChildren(new Option('Seleccionar GLB…',''));for(const item of catalog.values())s.append(new Option(item.name,item.id));}
 async function loadCatalog(){try{const r=await fetch('./models.json',{cache:'no-store'});if(!r.ok)throw new Error('Catálogo no disponible');const list=await r.json();addCatalog(list.map((x,i)=>({id:`repo:${i}`,name:x.name,url:x.url})));const first=catalog.values().next().value;if(first){$('catalog').value=first.id;await openSource(first);}else notice('Sin GLB en el catálogo. Abre un archivo local.');}catch(e){addCatalog([]);notice('Abre un GLB local o selecciona una carpeta.');status('Catálogo no disponible');}}
 $('catalog').onchange=()=>{const v=catalog.get($('catalog').value);if(v)openSource(v);};$('local').onclick=()=>$('localInput').click();$('folder').onclick=()=>$('folderInput').click();$('localInput').onchange=()=>{const f=$('localInput').files[0];if(f){const item={id:`local:${f.name}:${f.lastModified}`,name:f.name,file:f};addCatalog([item]);$('catalog').value=item.id;openSource(item);}$('localInput').value='';};$('folderInput').onchange=()=>{const items=[...$('folderInput').files].filter(f=>/\.glb$/i.test(f.name)).map(f=>({id:`folder:${f.webkitRelativePath}`,name:f.webkitRelativePath||f.name,file:f}));addCatalog(items);if(items.length){$('catalog').value=items[0].id;openSource(items[0]);}else status('No se encontraron archivos GLB.');$('folderInput').value='';};

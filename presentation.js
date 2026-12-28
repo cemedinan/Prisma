@@ -8,21 +8,23 @@ import {readGLB,renameGLB,writeGLB} from './glb.js';
 const $=id=>document.getElementById(id), fmt=n=>Number(n).toLocaleString('es-CL'), el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
 const modelProgress=createModelProgress(document.body.dataset.defaultModel!=='Layout.glb',$('viewport'));
 const initialViews={iso:[1,.72,1],frontal:[0,0,1],lateral:[1,0,0],planta:[0,1,.0001]};
-const cameraParams=['x','y','z','zoom','azimut','elevacion'];
+const cameraParams=['x','y','z','zoom','azimut','elevacion','giro'];
+let cameraRoll=0;
+const normalizeRoll=degrees=>((degrees%360)+360)%360;
 let cameraZoomReference=0,appliedViewSearch=null;
 function viewNumber(params,key){const raw=params.get(key);if(raw===null||!raw.trim())return null;const n=Number(raw);return Number.isFinite(n)?n:null;}
 function cameraState(){
   if(!root||!cameraZoomReference)return null;
   const t=controls.target,dx=camera.position.x-t.x,dy=camera.position.y-t.y,dz=camera.position.z-t.z,d=Math.hypot(dx,dy,dz);
   if(!d||!Number.isFinite(d))return null;
-  return {x:t.x,y:t.y,z:t.z,zoom:cameraZoomReference/d,azimut:THREE.MathUtils.radToDeg(Math.atan2(dx,dz)),elevacion:THREE.MathUtils.radToDeg(Math.atan2(dy,Math.hypot(dx,dz)))};
+  return {x:t.x,y:t.y,z:t.z,zoom:cameraZoomReference/d,azimut:THREE.MathUtils.radToDeg(Math.atan2(dx,dz)),elevacion:THREE.MathUtils.radToDeg(Math.atan2(dy,Math.hypot(dx,dz))),giro:cameraRoll};
 }
 function updateCameraFoot(){
   const center=$('cameraCenter'),orientation=$('cameraOrientation');
   if(!center||!orientation)return;
   const v=cameraState();
   const a=v?`Centro (m): X ${v.x.toFixed(3)} · Y ${v.y.toFixed(3)} · Z ${v.z.toFixed(3)}`:'Centro (m): X — · Y — · Z —';
-  const b=v?`Zoom: ${v.zoom.toFixed(4)}× · Azimut: ${v.azimut.toFixed(2)}° · Elevación: ${v.elevacion.toFixed(2)}°`:'Zoom: — · Azimut: — · Elevación: —';
+  const b=v?`Zoom: ${v.zoom.toFixed(4)}× · Azimut: ${v.azimut.toFixed(2)}° · Elevación: ${v.elevacion.toFixed(2)}°${$('rollView')?` · Giro: ${v.giro.toFixed(0)}°`:''}`:'Zoom: — · Azimut: — · Elevación: —';
   if(center.textContent!==a)center.textContent=a;
   if(orientation.textContent!==b)orientation.textContent=b;
 }
@@ -31,6 +33,15 @@ const camera=new THREE.PerspectiveCamera(42,1,.01,10000);camera.position.set(8,6
 let renderer;try{renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});}catch(e){$('notice').textContent='WebGL no está disponible en este navegador.';throw e;}
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;$('canvas').append(renderer.domElement);
 const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=.12;
+// OrbitControls recomputes lookAt on every update. Apply the camera-local Z roll afterwards,
+// without changing the orbit axis, model, target or camera distance.
+const orbitUpdate=controls.update.bind(controls);
+controls.update=(...args)=>{
+  const changed=orbitUpdate(...args);
+  if(cameraRoll)camera.rotateZ(THREE.MathUtils.degToRad(cameraRoll));
+  camera.updateMatrixWorld(true);
+  return changed;
+};
 const pmrem=new THREE.PMREMGenerator(renderer),envRoom=new RoomEnvironment();scene.environment=pmrem.fromScene(envRoom,.04).texture;envRoom.dispose();pmrem.dispose();
 scene.add(new THREE.HemisphereLight(0xffffff,0x4c586c,1.45));const light=new THREE.DirectionalLight(0xffffff,2.0);light.position.set(10,20,15);scene.add(light);const fill=new THREE.DirectionalLight(0xb4d5ff,.65);fill.position.set(-10,5,-10);scene.add(fill);
 let grid=new THREE.GridHelper(10,20,0x546982,0x344559);scene.add(grid);let axes=new THREE.AxesHelper(1);scene.add(axes);
@@ -70,6 +81,7 @@ function applyInitialView(search=location.search){
   const viewAliases={top:'planta',front:'frontal',side:'lateral'};
   const canonical=viewAliases[requested]||requested;
   const direction=Object.hasOwn(initialViews,canonical)?initialViews[canonical]:initialViews.iso;
+  cameraRoll=normalizeRoll(viewNumber(params,'giro')??0);
   const damping=controls.enableDamping;
   controls.enableDamping=false;
   try{
@@ -127,6 +139,7 @@ function sourceControls(){
   for(const id of ['catalog','local','folder'])$(id).disabled=opening||!catalogReady;
   copyLink.disabled=opening||!currentSource||!!currentSource.file;
   if($('copyCameraView'))$('copyCameraView').disabled=copyLink.disabled;
+  if($('rollView'))$('rollView').disabled=opening||!root;
   $('save').disabled=!parsed||loading||opening;
 }
 copyLink.onclick=async()=>{
@@ -207,7 +220,13 @@ $('local').onclick=()=>$('localInput').click();$('folder').onclick=()=>$('folder
 $('localInput').onchange=()=>{const f=$('localInput').files[0];if(f){const item={id:'local:'+f.name+':'+f.lastModified,name:f.name,file:f};addCatalog([item]);void openSource(item);}$('localInput').value='';};
 $('folderInput').onchange=()=>{const items=[...$('folderInput').files].filter(f=>/\.glb$/i.test(f.name)).map(f=>({id:'folder:'+f.webkitRelativePath,name:f.webkitRelativePath||f.name,file:f}));addCatalog(items);if(items.length)void openSource(items[0]);else status('No se encontraron modelos.');$('folderInput').value='';};
 $('search').oninput=renderRows;$('showAll').onclick=()=>{for(const e of entries)if(e.obj)e.obj.visible=true;refresh();};$('hideAll').onclick=()=>{for(const e of entries)if(e.obj)e.obj.visible=false;refresh();};$('isolate').onclick=()=>{if(!selected?.obj)return;for(const e of entries)if(e.obj)e.obj.visible=isUnder(e.obj,selected.obj)||isUnder(selected.obj,e.obj);refresh();};$('clear').onclick=()=>select(null);$('focus').onclick=()=>fitBox(boxFor(selected?.obj));$('fit').onclick=()=>fitBox(fullBox);$('gridToggle').onclick=()=>{grid.visible=!grid.visible;axes.visible=grid.visible;$('gridToggle').setAttribute('aria-pressed',String(grid.visible));};$('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('viewport').requestFullscreen();}catch(e){status('Pantalla completa no disponible.');}};
-const views={iso:[1,.72,1],front:[0,0,1],side:[1,0,0],top:[0,1,.0001]};document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>fitBox(fullBox,new THREE.Vector3(...views[b.dataset.view])));
+const views={iso:[1,.72,1],front:[0,0,1],side:[1,0,0],top:[0,1,.0001]};document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{cameraRoll=0;fitBox(fullBox,new THREE.Vector3(...views[b.dataset.view]));});
+if($('rollView'))$('rollView').onclick=()=>{
+  if(!root||opening)return;
+  cameraRoll=normalizeRoll(cameraRoll+90);
+  controls.update();
+  updateCameraFoot();
+};
 let down;renderer.domElement.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,id:e.pointerId};});renderer.domElement.addEventListener('pointerup',e=>{if(!down||e.pointerId!==down.id||Math.hypot(e.clientX-down.x,e.clientY-down.y)>5||e.button!==0||!root)return;const r=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);raycaster.setFromCamera(pointer,camera);const hit=raycaster.intersectObject(root,true).find(h=>effectiveVisible(h.object)&&owner.has(h.object));if(measuring){if(hit)measurePoint(hit.point);return;}if($('selectionTools')&&hit)toggleViewerSelection(owner.get(hit.object));else if(!$('selectionTools'))select(null);});
 $('save').onclick=async()=>{if(!parsed||loading)return;try{const bytes=renameGLB(parsed,changed),base=sourceName.split('/').pop().replace(/\.glb$/i,''),name=`${base}_editado.glb`;const blob=new Blob([bytes],{type:'model/gltf-binary'});if(typeof window.showSaveFilePicker==='function'){try{const handle=await window.showSaveFilePicker({suggestedName:name,types:[{description:'Modelo',accept:{'model/gltf-binary':['.glb']}}]});const w=await handle.createWritable();await w.write(blob);await w.close();status(`Modelo guardado: ${handle.name}`);}catch(e){if(e.name==='AbortError')return;throw e;}}else{const url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);status(`Modelo generado: ${name}`);}parsed=readGLB(bytes.buffer);for(const e of entries)e.original=parsed.json.nodes[e.i]?.name||'';changed.clear();refresh();}catch(e){status(`Error al guardar: ${e.message}`);}};
 
